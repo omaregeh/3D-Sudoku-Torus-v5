@@ -1,3 +1,96 @@
+const sudokuMetrics = (() => {
+    const id = 'MEASUREMENT_ID';
+    const game = '3D-Sudoku-Torus-v5';
+    let active = false, finished = false, enabled = false;
+    function send(event, difficulty) {
+        if (enabled) window.gtag('event', event, {
+            send_to: id, level_name: game + '/' + difficulty,
+            game_version: game, difficulty
+        });
+    }
+    function enable() {
+        if (enabled) return;
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () { window.dataLayer.push(arguments); };
+        window.gtag('consent', 'default', {analytics_storage:'granted',
+            ad_storage:'denied', ad_user_data:'denied', ad_personalization:'denied'});
+        window.gtag('js', new Date());
+        window.gtag('config', id, {
+            page_title: game, page_location: location.origin + location.pathname,
+            allow_google_signals: false, allow_ad_personalization_signals: false,
+            cookie_domain: 'none', cookie_prefix: 'sudoku'
+        });
+        const tag = document.createElement('script');
+        tag.async = true;
+        tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+        document.head.append(tag);
+        enabled = true;
+    }
+    function setup() {
+        if (location.hostname !== 'omaregeh.github.io' || !/^G-[A-Z0-9]+$/.test(id)) return;
+        const key = 'sudoku.analytics.v1';
+        let choice;
+        try { choice = localStorage.getItem(key); } catch {}
+        const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;bottom:6px;left:6px;z-index:99999;max-width:min(340px,90vw);background:#142039;color:white;font:14px/1.4 system-ui;padding:6px;border-radius:8px;text-align:left';
+        function button(label, action) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.style.cssText = 'display:inline-block;background:white;color:#142039;font:13px system-ui;margin:3px;padding:5px;border:0;border-radius:5px;cursor:pointer;width:auto;height:auto';
+            b.textContent = label;
+            b.onclick = action;
+            box.append(b);
+        }
+        function compact() {
+            box.replaceChildren();
+            button('Privacy', show);
+        }
+        function choose(value) {
+            choice = value;
+            try { localStorage.setItem(key, choice); } catch {}
+            window['ga-disable-' + id] = choice !== 'yes';
+            if (choice === 'yes') enable();
+            else if (enabled) {
+                window.gtag('consent','update',{analytics_storage:'denied'});
+                enabled = false;
+            }
+            compact();
+        }
+        function show() {
+            box.textContent = 'Allow Google Analytics cookies across these Sudoku games? Google receives visit, device and gameplay data to measure usage. You can change this anytime. ';
+            const link = document.createElement('a');
+            link.href = 'https://policies.google.com/technologies/partner-sites';
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.style.color = '#a7e7ff';
+            link.textContent = 'How Google uses data';
+            box.append(link, document.createElement('br'));
+            button('Allow', () => choose('yes'));
+            button('Decline', () => choose('no'));
+        }
+        document.body.append(box);
+        if (choice === 'yes') enable();
+        if (choice) compact(); else show();
+        window.addEventListener('storage', e => {
+            if (e.key === key && e.newValue !== choice) choose(e.newValue === 'yes' ? 'yes' : 'no');
+        });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
+    else setup();
+    return {
+        reset() { active = finished = false; },
+        move(difficulty) {
+            if (active || finished || !enabled) return;
+            active = true;
+            send('level_start', difficulty);
+        },
+        win(difficulty) {
+            if (!active || finished) return;
+            finished = true;
+            send('level_end', difficulty);
+        }
+    };
+})();
 document.addEventListener('DOMContentLoaded', () => {
     let sudokuSolution = [];
 
@@ -313,6 +406,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function startNewGame(difficulty = currentDifficulty) {
+        sudokuMetrics.reset();
         stopTimer();
         gameTimer = 0;
         document.querySelector('.timer-display').textContent = '00:00';
@@ -606,6 +700,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
+            sudokuMetrics.move(currentDifficulty);
             // Clear old number & notes
             removeOldNumber(cellName);
             const notesToRemove = [];
@@ -635,6 +730,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (checkSolution()) {
                 const completionTime = gameTimer;
+                sudokuMetrics.win(currentDifficulty);
                 updateGameStats(currentDifficulty, completionTime);
                 showCelebration(completionTime);
                 setTimeout(() => startNewGame(currentDifficulty), 3000);
